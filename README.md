@@ -1,5 +1,9 @@
 # IP Address Tracker
 
+**Live:** https://myip-tracker.vercel.app
+
+Lookups use ipwho.is with ipapi.co as a fallback. Both are keyless, so there is no API key in the code.
+
 IP address tracking app built with React and Create React App.
 
 ## Stack
