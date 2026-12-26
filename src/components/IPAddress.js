@@ -1,10 +1,50 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import React from "react";
 import SearchBar from "./SearchBar";
 import Stats from "./Stats";
 import Map from "./Map";
 
 const formatUtcOffset = (offset) => `UTC ${offset}`;
+
+async function lookupIpWhoIs(query) {
+  const response = await fetch(`https://ipwho.is/${encodeURIComponent(query)}`);
+  const data = await response.json();
+  if (!data.success) throw new Error(data.message || "Lookup failed");
+  return {
+    ip: data.ip,
+    region: data.region,
+    country: data.country,
+    utcOffset: data.timezone && data.timezone.utc,
+    isp: (data.connection && (data.connection.isp || data.connection.org)) || "",
+    lat: data.latitude,
+    lng: data.longitude,
+  };
+}
+
+async function lookupIpApiCo(query) {
+  const path = query ? `${encodeURIComponent(query)}/json/` : "json/";
+  const response = await fetch(`https://ipapi.co/${path}`);
+  const data = await response.json();
+  if (data.error) throw new Error(data.reason || "Lookup failed");
+  const rawOffset = data.utc_offset || "";
+  return {
+    ip: data.ip,
+    region: data.region,
+    country: data.country_name,
+    utcOffset: rawOffset.length === 5 ? `${rawOffset.slice(0, 3)}:${rawOffset.slice(3)}` : rawOffset,
+    isp: data.org,
+    lat: data.latitude,
+    lng: data.longitude,
+  };
+}
+
+async function lookupAddress(query) {
+  try {
+    return await lookupIpWhoIs(query);
+  } catch (primaryError) {
+    return lookupIpApiCo(query);
+  }
+}
 
 const IpAddress = () => {
   const [IPAddress, setIPAddress] = useState("");
@@ -17,68 +57,26 @@ const IpAddress = () => {
   });
   const [status, setStatus] = useState("loading");
 
-  const applyResult = ({ ip, region, country, utcOffset, isp, lat, lng }) => {
-    setIPAddress(ip || "Unknown");
-    setLocation([region, country].filter(Boolean).join(", ") || "Unknown");
-    setTimezone(utcOffset ? formatUtcOffset(utcOffset) : "Unknown");
-    setISP(isp || "Unknown");
-    if (typeof lat === "number" && typeof lng === "number") {
-      setCoordinates({ lat, lng });
-    }
-    setStatus("ready");
-  };
-
-  const lookupIpWhoIs = async (query) => {
-    const response = await fetch(`https://ipwho.is/${encodeURIComponent(query)}`);
-    const data = await response.json();
-    if (!data.success) throw new Error(data.message || "Lookup failed");
-    applyResult({
-      ip: data.ip,
-      region: data.region,
-      country: data.country,
-      utcOffset: data.timezone && data.timezone.utc,
-      isp: (data.connection && (data.connection.isp || data.connection.org)) || "",
-      lat: data.latitude,
-      lng: data.longitude,
-    });
-  };
-
-  const lookupIpApiCo = async (query) => {
-    const path = query ? `${encodeURIComponent(query)}/json/` : "json/";
-    const response = await fetch(`https://ipapi.co/${path}`);
-    const data = await response.json();
-    if (data.error) throw new Error(data.reason || "Lookup failed");
-    const rawOffset = data.utc_offset || "";
-    const utcOffset =
-      rawOffset.length === 5 ? `${rawOffset.slice(0, 3)}:${rawOffset.slice(3)}` : rawOffset;
-    applyResult({
-      ip: data.ip,
-      region: data.region,
-      country: data.country_name,
-      utcOffset,
-      isp: data.org,
-      lat: data.latitude,
-      lng: data.longitude,
-    });
-  };
-
-  const fetchLocation = async (ipAddress = "") => {
-    const query = String(ipAddress).trim();
+  const fetchLocation = useCallback(async (ipAddress = "") => {
     setStatus("loading");
     try {
-      await lookupIpWhoIs(query);
-    } catch (primaryError) {
-      try {
-        await lookupIpApiCo(query);
-      } catch (fallbackError) {
-        setStatus("error");
+      const result = await lookupAddress(String(ipAddress).trim());
+      setIPAddress(result.ip || "Unknown");
+      setLocation([result.region, result.country].filter(Boolean).join(", ") || "Unknown");
+      setTimezone(result.utcOffset ? formatUtcOffset(result.utcOffset) : "Unknown");
+      setISP(result.isp || "Unknown");
+      if (typeof result.lat === "number" && typeof result.lng === "number") {
+        setCoordinates({ lat: result.lat, lng: result.lng });
       }
+      setStatus("ready");
+    } catch (error) {
+      setStatus("error");
     }
-  };
+  }, []);
 
   useEffect(() => {
     fetchLocation();
-  }, []);
+  }, [fetchLocation]);
 
   return (
     <div className="flex flex-col h-screen relative">
