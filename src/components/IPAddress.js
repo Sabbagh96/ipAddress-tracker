@@ -6,6 +6,30 @@ import Map from "./Map";
 
 const formatUtcOffset = (offset) => `UTC ${offset}`;
 
+const isIpAddress = (value) => {
+  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(value)) return true;
+  return value.includes(":") && /^[0-9a-fA-F:]+$/.test(value);
+};
+
+// A domain has no location of its own, so it is resolved to an A record first.
+// Google's DNS-over-HTTPS endpoint answers CORS requests and needs no key.
+async function resolveDomain(domain) {
+  const name = domain.replace(/^https?:\/\//i, "").replace(/\/.*$/, "");
+  const response = await fetch(
+    `https://dns.google/resolve?name=${encodeURIComponent(name)}&type=A`
+  );
+  const data = await response.json();
+  const answers = (data.Answer || []).filter((answer) => answer.type === 1);
+  if (!answers.length) throw new Error(`No address found for ${name}`);
+  return answers[0].data;
+}
+
+async function toLookupTarget(query) {
+  const value = query.trim();
+  if (!value) return "";
+  return isIpAddress(value) ? value : resolveDomain(value);
+}
+
 async function lookupIpWhoIs(query) {
   const response = await fetch(`https://ipwho.is/${encodeURIComponent(query)}`);
   const data = await response.json();
@@ -39,10 +63,11 @@ async function lookupIpApiCo(query) {
 }
 
 async function lookupAddress(query) {
+  const target = await toLookupTarget(query);
   try {
-    return await lookupIpWhoIs(query);
+    return await lookupIpWhoIs(target);
   } catch (primaryError) {
-    return lookupIpApiCo(query);
+    return lookupIpApiCo(target);
   }
 }
 
